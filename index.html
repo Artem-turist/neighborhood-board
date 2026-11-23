@@ -3,122 +3,234 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Дошка оголошень</title>
+    <title>Дошка оголошень — SPA</title>
     <link rel="icon" href="data:,">
     <link rel="stylesheet" href="css/style.css">
-    <!-- Vue 3 через CDN -->
+    <!-- Підключення Vue 3 через CDN -->
     <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
-    <script src="js/app.js" defer></script>
 </head>
 <body>
-    <header>
-        <h1>Дошка оголошень</h1>
-        <nav aria-label="Головна навігація">
-            <ul>
-                <li><a href="#services">Послуги</a></li>
-                <li><a href="#lost-found">Бюро знахідок</a></li>
-                <li><a href="#sales">Віддам / Продам</a></li>
-                <li><a href="#add-ad" id="toggle-form-btn" class="btn">Додати оголошення</a></li>
-            </ul>
-        </nav>
-    </header>
+    <div id="app">
+        <!-- Шапка сайту з логотипом та клієнтською навігацією -->
+        <header class="main-header">
+            <a href="#/" class="logo-link" data-link>
+                <h1>Дошка оголошень</h1>
+            </a>
+            <nav class="main-nav">
+                <a href="#/" class="nav-link" data-link>Головна</a>
+                <a href="#/new" class="btn-primary" data-link>+ Додати оголошення</a>
+            </nav>
+        </header>
 
-    <main>
-        <!-- Форма додавання нового оголошення -->
-        <section id="add-ad-section" class="form-section">
-            <h2>Нове оголошення</h2>
-            <form id="add-ad-form" novalidate>
-                <div class="form-group">
-                    <label for="ad-title">Заголовок оголошення:</label>
-                    <input type="text" id="ad-title" name="title" placeholder="Наприклад: Знайдено ключі...">
-                    <span class="error-message" id="title-error"></span>
+        <main class="main-container">
+            <!-- ========================================== -->
+            <!-- МАРШРУТ 1: ГОЛОВНА СТРІЧКА ОГОЛОШЕНЬ (#/)  -->
+            <!-- ========================================== -->
+            <div v-if="currentView === 'home'" class="view-home">
+                <!-- Секція фільтрації -->
+                <section id="filter-section">
+                    <h2>Фільтр за категорією</h2>
+                    <form @submit.prevent="applyFilter" class="filter-form">
+                        <label for="category-filter">Оберіть категорію:</label>
+                        <select id="category-filter" v-model="selectedCategory">
+                            <option value="all">Усі оголошення</option>
+                            <option value="Послуги">Послуги</option>
+                            <option value="Бюро знахідок">Бюро знахідок</option>
+                            <option value="Віддам / Продам">Віддам / Продам</option>
+                        </select>
+                        <button type="submit" class="btn-secondary">Застосувати</button>
+                    </form>
+                </section>
+
+                <!-- Секція списку оголошень -->
+                <section id="ads-section" class="ads-section">
+                    <header class="section-header">
+                        <h2>Оголошення</h2>
+                        <div class="header-controls">
+                            <div class="ad-counter">
+                                Активних оголошень: <strong>{{ activeCount }}</strong> з <strong>{{ totalCount }}</strong>
+                            </div>
+                            <button @click="refreshData" class="btn-refresh" type="button">🔄 Оновити</button>
+                        </div>
+                    </header>
+
+                    <!-- Статус завантаження та помилки -->
+                    <div v-if="isLoading" class="status-message info">
+                        Завантаження оголошень зі сховища IndexedDB...
+                    </div>
+                    <div v-if="errorMessage" class="status-message error">
+                        {{ errorMessage }}
+                    </div>
+
+                    <!-- Сітка карток -->
+                    <div v-if="!isLoading && !errorMessage" class="cards-grid">
+                        <ad-card
+                            v-for="ad in filteredAds"
+                            :key="ad.id"
+                            :id="ad.id"
+                            :title="ad.title"
+                            :category="ad.category"
+                            :description="ad.description"
+                            :days-ago="ad.daysAgo"
+                            :badge-class="ad.badgeClass"
+                            :initial-is-new="ad.isNew"
+                            @delete-ad="removeAd"
+                        ></ad-card>
+                    </div>
+
+                    <div v-if="!isLoading && !errorMessage && filteredAds.length === 0" class="empty-state">
+                        Оголошень у цій категорії немає.
+                    </div>
+                </section>
+            </div>
+
+            <!-- ========================================== -->
+            <!-- МАРШРУТ 2: ФОРМА НОВОГО ОГОЛОШЕННЯ (#/new) -->
+            <!-- ========================================== -->
+            <section v-else-if="currentView === 'new'" class="form-section view-container">
+                <div class="view-header">
+                    <a href="#/" class="btn-back" data-link>← Назад до стрічки</a>
+                    <h2>Додати нове оголошення</h2>
                 </div>
 
-                <div class="form-group">
-                    <label for="ad-category">Категорія:</label>
-                    <select id="ad-category" name="category">
-                        <option value="" disabled selected>Оберіть категорію</option>
-                        <option value="lost-found">Бюро знахідок</option>
-                        <option value="services">Послуги</option>
-                        <option value="sales">Віддам / Продам</option>
-                    </select>
-                    <span class="error-message" id="category-error"></span>
+                <form @submit.prevent="submitNewAd" class="add-ad-form">
+                    <div class="form-group">
+                        <label for="ad-title">Заголовок оголошення: <span class="required">*</span></label>
+                        <input
+                            type="text"
+                            id="ad-title"
+                            v-model="newAd.title"
+                            placeholder="Наприклад: Продам дитячий велосипед"
+                            :class="{ 'input-error': errors.title }"
+                        >
+                        <span v-if="errors.title" class="error-message">{{ errors.title }}</span>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="ad-category">Категорія: <span class="required">*</span></label>
+                        <select
+                            id="ad-category"
+                            v-model="newAd.category"
+                            :class="{ 'input-error': errors.category }"
+                        >
+                            <option value="" disabled>Оберіть категорію</option>
+                            <option value="Послуги">Послуги</option>
+                            <option value="Бюро знахідок">Бюро знахідок</option>
+                            <option value="Віддам / Продам">Віддам / Продам</option>
+                        </select>
+                        <span v-if="errors.category" class="error-message">{{ errors.category }}</span>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="ad-description">Текст оголошення: <span class="required">*</span></label>
+                        <textarea
+                            id="ad-description"
+                            v-model="newAd.description"
+                            rows="4"
+                            placeholder="Опишіть деталі вашого оголошення..."
+                            :class="{ 'input-error': errors.description }"
+                        ></textarea>
+                        <span v-if="errors.description" class="error-message">{{ errors.description }}</span>
+                    </div>
+
+                    <div class="form-actions">
+                        <button type="submit" class="btn-submit">Опублікувати оголошення</button>
+                        <a href="#/" class="btn-cancel" data-link>Скасувати</a>
+                    </div>
+                </form>
+            </section>
+
+            <!-- ========================================== -->
+            <!-- МАРШРУТ 3: ДЕТАЛІ ОГОЛОШЕННЯ (#/posts/:id) -->
+            <!-- ========================================== -->
+            <section v-else-if="currentView === 'post-detail'" class="detail-section view-container">
+                <div class="view-header">
+                    <a href="#/" class="btn-back" data-link>← Назад до стрічки</a>
                 </div>
 
-                <div class="form-group">
-                    <label for="ad-description">Опис оголошення:</label>
-                    <textarea id="ad-description" name="description" rows="4" maxlength="200" placeholder="Коротко опишіть суть оголошення (до 200 символів)..."></textarea>
-                    <span class="error-message" id="desc-error"></span>
-                    <div id="char-counter" class="char-counter">Залишилося символів: <span id="chars-left">200</span></div>
+                <div v-if="currentPost" class="detail-card">
+                    <div class="detail-card-header">
+                        <span :class="['tag', currentPost.badgeClass]">{{ currentPost.category }}</span>
+                        <span class="detail-date">
+                            {{ currentPost.daysAgo === 0 ? 'Сьогодні' : currentPost.daysAgo + ' дн. тому' }}
+                        </span>
+                    </div>
+
+                    <h1 class="detail-title">{{ currentPost.title }}</h1>
+
+                    <div v-if="currentPost.daysAgo > 14" class="outdated-alert">
+                        ⚠️ Оголошення застаріле (понад 14 днів)
+                    </div>
+
+                    <div class="detail-body">
+                        <h3>Опис оголошення:</h3>
+                        <p class="detail-description">{{ currentPost.description }}</p>
+                    </div>
+
+                    <div class="detail-footer">
+                        <span class="detail-id">ID запису: <strong>#{{ currentPost.id }}</strong> (IndexedDB)</span>
+                        <button @click="deleteAndReturn(currentPost.id)" class="btn-delete" type="button">
+                            🗑️ Видалити оголошення
+                        </button>
+                    </div>
                 </div>
 
-                <button type="submit" class="btn btn-submit">Опублікувати оголошення</button>
-            </form>
-        </section>
-
-        <section id="filter-section">
-            <h2>Фільтр за категорією</h2>
-            <form action="#" method="get">
-                <label for="category-select">Оберіть категорію:</label>
-                <select id="category-select" name="category">
-                    <option value="all">Усі оголошення</option>
-                    <option value="services">Послуги</option>
-                    <option value="lost-found">Бюро знахідок</option>
-                    <option value="sales">Віддам / Продам</option>
-                </select>
-                <button type="submit">Застосувати</button>
-            </form>
-        </section>
-
-        <!-- Vue-секція списку оголошень із підтримкою IndexedDB -->
-        <section id="app" class="ads-section">
-            <header class="section-header">
-                <h2>Оголошення</h2>
-                <div class="header-actions">
-                    <p id="listings-count" class="listings-badge">{{ activeCountText }}</p>
-                    <button @click="refreshData" :disabled="isLoading" class="btn-reload" title="Оновити список з бази даних">
-                        {{ isLoading ? '⏳ Завантаження...' : '🔄 Оновити' }}
-                    </button>
+                <div v-else class="empty-state">
+                    <h3>Оголошення не знайдено</h3>
+                    <p>Оголошення з ID <strong>#{{ routeParams.id }}</strong> не існує або було видалене.</p>
+                    <a href="#/" class="btn-primary" data-link>Повернутися до стрічки</a>
                 </div>
+            </section>
+
+            <!-- ========================================== -->
+            <!-- МАРШРУТ 4: СТОРІНКА 404 (НЕ ЗНАЙДЕНО)      -->
+            <!-- ========================================== -->
+            <section v-else-if="currentView === '404'" class="not-found-section view-container">
+                <div class="not-found-card">
+                    <h1 class="not-found-code">404</h1>
+                    <h2>Сторінку не знайдено</h2>
+                    <p>Запитуваного маршруту <code>{{ currentPath }}</code> не існує в системі.</p>
+                    <a href="#/" class="btn-primary" data-link>Повернутися на головну</a>
+                </div>
+            </section>
+        </main>
+
+        <footer class="main-footer">
+            <p>&copy; 2026 Дошка сусідських оголошень (SPA-маршрутизація)</p>
+        </footer>
+    </div>
+
+    <!-- Шаблон компонента AdCard -->
+    <template id="ad-card-template">
+        <article :class="['card', { 'card--outdated': isOutdated, 'card--new': initialIsNew }]" :data-days-ago="daysAgo">
+            <header>
+                <div class="card-badges">
+                    <span v-if="isOutdated" class="badge-warning">⚠️ Оголошення застаріле (понад 14 днів)</span>
+                    <span v-if="isNewBadgeVisible" class="badge--new">🔥 Нове</span>
+                </div>
+                <h3>{{ title }}</h3>
+                <span class="date">{{ daysAgo === 0 ? 'Сьогодні' : daysAgo + ' дн. тому' }}</span>
             </header>
 
-            <div v-if="isLoading" class="status-message loading">
-                ⏳ Завантаження оголошень з IndexedDB...
-            </div>
+            <button type="button" class="btn-toggle-details" @click="toggleDetails">
+                {{ isExpanded ? '▲ Згорнути опис' : '▼ Показати деталі' }}
+            </button>
 
-            <div v-if="errorMessage" class="status-message error">
-                {{ errorMessage }}
-            </div>
+            <p v-if="isExpanded" class="ad-desc">{{ description }}</p>
 
-            <div v-if="!isLoading && !errorMessage" class="cards-grid">
-                <!-- Компонент AdCard із підтримкою видалення (Варіант 18) -->
-                <ad-card
-                    v-for="ad in ads"
-                    :key="ad.id"
-                    :id="ad.id"
-                    :title="ad.title"
-                    :category="ad.category"
-                    :description="ad.description"
-                    :days-ago="ad.daysAgo"
-                    :badge-class="ad.badgeClass"
-                    :initial-is-new="ad.isNew"                    
-                    @delete-ad="removeAd"
-                ></ad-card>
-            </div>
-        </section>
-    </main>
+            <footer>
+                <span :class="['tag', badgeClass]">{{ category }}</span>
+                <div class="card-actions">
+                    <!-- Посилання на окрему сторінку деталей (Маршрут #/posts/:id) -->
+                    <a :href="'#/posts/' + id" class="btn-detail-link" data-link>Детальніше ➔</a>
+                    <button type="button" class="btn-delete" @click="$emit('delete-ad', id)">
+                        🗑️ Видалити
+                    </button>
+                </div>
+            </footer>
+        </article>
+    </template>
 
-    <aside id="ad-details">
-        <h2>Деталі обраного оголошення</h2>
-        <p>Оберіть оголошення зі списку, щоб переглянути контакти автора та детальну інформацію.</p>
-        <div class="author-info">
-            <p><strong>Контактна особа:</strong> Олексій (кв. 45)</p>
-            <p><strong>Телефон:</strong> +380 (XX) XXX-XX-XX</p>
-        </div>
-    </aside>
-
-    <footer>
-        <p>&copy; 2026 Дошка сусідських оголошень. ФІОТ КПІ ім. Ігоря Сікорського.</p>
-    </footer>
+    <script src="js/app.js"></script>
 </body>
 </html>
