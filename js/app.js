@@ -217,48 +217,39 @@ const app = createApp({
             window.location.hash = path;
         },
 
-        // --- Завантаження даних з IndexedDB / LocalStorage / API ---
+        // --- Завантаження даних з локального Node.js сервера (Практикум 14) + IndexedDB ---
         async initStorageAndLoad() {
             this.isLoading = true;
             this.errorMessage = '';
             try {
                 this.db = await openDatabase();
-                let stored = await idbGetAll(this.db);
 
-                // Якщо IndexedDB порожній, перевіряємо localStorage або завантажуємо стартові дані
-                if (!stored || stored.length === 0) {
-                    const localData = localStorage.getItem('neighborhood_ads');
-                    if (localData) {
-                        try {
-                            stored = JSON.parse(localData);
-                            for (const item of stored) {
-                                await idbPut(this.db, item);
-                            }
-                        } catch (e) {
-                            stored = [];
+                // Крок 9: Клієнтський fetch до локального ендпоінта Node.js сервера
+                // Використовуємо async/await + response.ok + try/catch
+                let loadedPosts = [];
+                try {
+                    const response = await fetch('/api/posts');
+                    if (!response.ok) {
+                        throw new Error(`Помилка сервера HTTP: ${response.status}`);
+                    }
+                    loadedPosts = await response.json();
+
+                    // Оновлюємо IndexedDB свіжими даними з сервера
+                    if (this.db && loadedPosts.length > 0) {
+                        for (const item of loadedPosts) {
+                            await idbPut(this.db, item);
                         }
                     }
+                } catch (fetchErr) {
+                    console.warn('Сервер недоступний або запущено через Live Server, читаємо з IndexedDB:', fetchErr);
+                    // Офлайн-фолбек: якщо сервер не запущений, беремо дані з IndexedDB
+                    loadedPosts = await idbGetAll(this.db);
                 }
 
-                if (!stored || stored.length === 0) {
-                    // Базовий набір оголошень
-                    stored = [
-                        { id: 21, title: 'Продам велосипед дорослий', category: 'Віддам / Продам', description: 'Велосипед у відмінному технічному стані, нові покришки.', daysAgo: 0, badgeClass: 'tag--forsale' },
-                        { id: 22, title: 'Знайдено ключі біля під’їзду №3', category: 'Бюро знахідок', description: 'Зв’язка з трьох ключів та синім брелоком. Звертатися у 42 кв.', daysAgo: 4, badgeClass: 'tag--lost' },
-                        { id: 23, title: 'Сантехнічні роботи будь-якої складності', category: 'Послуги', description: 'Швидко та якісно. Заміна кранів, труб, встановлення лічильників.', daysAgo: 8, badgeClass: 'tag--services' },
-                        { id: 24, title: 'Віддам дитячі книги та іграшки', category: 'Віддам / Продам', description: 'Книги для дошкільнят у гарному стані, самовивіз.', daysAgo: 12, badgeClass: 'tag--forsale' },
-                        { id: 25, title: 'Ремонт побутової техніки', category: 'Послуги', description: 'Пральні машини, мікрохвильовки, електрочайники з виїздом додому.', daysAgo: 16, badgeClass: 'tag--services' },
-                        { id: 26, title: 'Загублено чорного кота з нашийником', category: 'Бюро знахідок', description: 'Відгукується на кличку Барсик. Прохання повернути за винагороду.', daysAgo: 20, badgeClass: 'tag--lost' }
-                    ];
-                    for (const item of stored) {
-                        await idbPut(this.db, item);
-                    }
-                }
-
-                this.ads = stored;
+                this.ads = loadedPosts;
             } catch (err) {
                 console.error('Помилка завантаження даних:', err);
-                this.errorMessage = 'Оголошення тимчасово недоступні. Перевірте підключення до сховища.';
+                this.errorMessage = 'Оголошення тимчасово недоступні. Перевірте підключення до сервера.';
             } finally {
                 this.isLoading = false;
             }
@@ -309,15 +300,19 @@ const app = createApp({
             };
 
             try {
+                // Відправляємо POST-запит на наш Node.js сервер (Практикум 14)
+                fetch('/api/posts', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(createdAd)
+                }).catch(err => console.warn('Сервер офлайн, зберігаємо тільки локально:', err));
+
                 if (this.db) {
                     await idbPut(this.db, createdAd);
                 }
                 this.ads.unshift(createdAd);
 
-                // Очищаємо форму
                 this.newAd = { title: '', category: '', description: '' };
-
-                // Клієнтська SPA-навігація: повертаємо користувача на головну стрічку #/
                 this.navigateTo('/');
             } catch (e) {
                 console.error('Помилка збереження:', e);
